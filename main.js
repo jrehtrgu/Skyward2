@@ -45,7 +45,6 @@ const ENEMY_SPAWN_INTERVAL = 4.0;
 
 // Controles Gamepad
 let gamepadIndex = null;
-let gamepadConnected = false;
 
 // Sistema de Audio
 let listener, shootSound, ambientSound, explosionSound, enemyShootSound;
@@ -83,7 +82,7 @@ const ENEMY_TYPES = {
         health: 8, 
         speed: 3, 
         size: 2.0, 
-        color: 0x134686,
+        color: 0x134686, // Color corregido
         points: 400,
         fireRate: 3.0,
         model: 'scene2.fbx',
@@ -92,64 +91,6 @@ const ENEMY_TYPES = {
 };
 
 const LOADED_MODELS = {};
-
-// ==================== DETECCIÓN MEJORADA DE GAMEPAD ====================
-function updateGamepadState() {
-    const gamepads = navigator.getGamepads();
-    
-    for (let i = 0; i < gamepads.length; i++) {
-        const gamepad = gamepads[i];
-        if (gamepad && gamepad.connected) {
-            gamepadIndex = i;
-            gamepadConnected = true;
-            return gamepad;
-        }
-    }
-    
-    gamepadConnected = false;
-    gamepadIndex = null;
-    return null;
-}
-
-function readGamepad() {
-    if (!gamepadConnected) return null;
-    
-    const gamepad = navigator.getGamepads()[gamepadIndex];
-    if (!gamepad) {
-        gamepadConnected = false;
-        gamepadIndex = null;
-        return null;
-    }
-
-    // Mapeo mejorado para diferentes tipos de gamepads
-    let buttons = {
-        a: gamepad.buttons[0]?.pressed || false,
-        b: gamepad.buttons[1]?.pressed || false,
-        x: gamepad.buttons[2]?.pressed || false,
-        y: gamepad.buttons[3]?.pressed || false,
-        lb: gamepad.buttons[4]?.pressed || false,
-        rb: gamepad.buttons[5]?.pressed || false,
-        lt: gamepad.buttons[6]?.value || 0,
-        rt: gamepad.buttons[7]?.value || 0,
-        back: gamepad.buttons[8]?.pressed || false,
-        start: gamepad.buttons[9]?.pressed || false
-    };
-
-    // Detectar gamepads Xbox/estándar vs otros layouts
-    if (gamepad.buttons.length > 15) {
-        // Xbox layout alternativo
-        buttons.lt = gamepad.buttons[6]?.value || 0;
-        buttons.rt = gamepad.buttons[7]?.value || 0;
-    }
-
-    return {
-        lx: gamepad.axes[0] || 0,
-        ly: gamepad.axes[1] || 0,
-        rx: gamepad.axes[2] || 0,
-        ry: gamepad.axes[3] || 0,
-        ...buttons
-    };
-}
 
 async function init() {
     // Escena
@@ -273,19 +214,6 @@ async function init() {
     // Boton de reinicio
     const restartBtn = document.getElementById('restart-button');
     if (restartBtn) restartBtn.addEventListener('click', restartGame);
-    
-    // ==================== DETECCIÓN DE GAMEPAD MEJORADA ====================
-    window.addEventListener("gamepadconnected", (e) => {
-        console.log("Gamepad conectado:", e.gamepad.id);
-        gamepadConnected = true;
-        updateGamepadState();
-    });
-
-    window.addEventListener("gamepaddisconnected", (e) => {
-        console.log("Gamepad desconectado");
-        gamepadConnected = false;
-        gamepadIndex = null;
-    });
     
     await preloadEnemyModels();
     spawnInitialEnemies();
@@ -654,7 +582,7 @@ function updateHUDTexture(textElement, text, isRadar = false, panelType = 'left'
         context.fillStyle = '#00ffff';
         context.textAlign = 'center';
         context.textBaseline = 'top';
-        context.fillText('RADAR DE AMENAZAS', canvas.width/2, 20);
+        context.fillText('', canvas.width/2, 20);
         // Dibujar radar con enemigos
         drawRadarWithEnemies(context, canvas.width, canvas.height);
     } else {
@@ -840,7 +768,7 @@ function drawRadarWithEnemies(context, width, height) {
             switch(enemy.userData.type) {
                 case 'scout': enemyColor = '#00ff88'; break;
                 case 'fighter': enemyColor = '#ffaa00'; break;
-                case 'heavy': enemyColor = '#134686'; break;
+                case 'heavy': enemyColor = '#134686'; break; // Color corregido
                 default: enemyColor = '#ff0000';
             }
             
@@ -1017,6 +945,27 @@ function createEnemy(type) {
     // Usar modelo precargado
     const modelClone = LOADED_MODELS[type].clone();
     
+  /*  // Aplicar color específico al clon
+    modelClone.traverse((child) => {
+        if (child.isMesh && child.material) {
+            if (Array.isArray(child.material)) {
+                child.material = child.material.map(mat => {
+                    const clonedMat = mat.clone();
+                    clonedMat.color.setHex(config.color);
+                    clonedMat.emissive.setHex(config.color);
+                    clonedMat.emissiveIntensity = 0.5;
+                    return clonedMat;
+                });
+            } else {
+                child.material = child.material.clone();
+                child.material.color.setHex(config.color);
+                child.material.emissive.setHex(config.color);
+                child.material.emissiveIntensity = 0.5;
+            }
+        }
+    });
+    */
+    
     enemyGroup.add(modelClone);
     
     // Luz del enemigo
@@ -1155,7 +1104,7 @@ function updateEnemies(delta) {
 }
 
 // ==================== SISTEMA DE DISPAROS ====================
-function shoot() {
+function shoot(controller = null) {
     if (!gameActive) return;
 
     const currentTime = performance.now() / 1000;
@@ -1178,20 +1127,33 @@ function shoot() {
     
     let spawnOffset, direction;
     
-    if (renderer.xr.isPresenting && controller2) {
-        // En VR: disparar desde controlador
-        spawnOffset = new THREE.Vector3(0, 0, -0.1);
+    if (renderer.xr.isPresenting && controller) {
+        // En VR: disparar desde el controlador específico
+        spawnOffset = new THREE.Vector3(0, 0, -0.3);
         direction = new THREE.Vector3(0, 0, -1);
         
         const controllerWorldPos = new THREE.Vector3();
         const controllerWorldQuat = new THREE.Quaternion();
-        controller2.getWorldPosition(controllerWorldPos);
-        controller2.getWorldQuaternion(controllerWorldQuat);
+        controller.getWorldPosition(controllerWorldPos);
+        controller.getWorldQuaternion(controllerWorldQuat);
         
         spawnOffset.applyQuaternion(controllerWorldQuat);
         direction.applyQuaternion(controllerWorldQuat);
         
         projectile.position.copy(controllerWorldPos).add(spawnOffset);
+        
+        console.log("Disparo VR desde controlador:", controller);
+    } else if (renderer.xr.isPresenting) {
+        // Fallback: disparar desde la cámara en VR
+        spawnOffset = new THREE.Vector3(0, 0, -0.5);
+        direction = new THREE.Vector3(0, 0, -1);
+        
+        spawnOffset.applyQuaternion(camera.quaternion);
+        direction.applyQuaternion(camera.quaternion);
+        
+        projectile.position.copy(camera.position).add(spawnOffset);
+        
+        console.log("Disparo VR desde cámara");
     } else {
         // En modo normal: disparar desde la nave
         spawnOffset = new THREE.Vector3(0, 0, -3);
@@ -1209,7 +1171,10 @@ function shoot() {
         position: new CANNON.Vec3(projectile.position.x, projectile.position.y, projectile.position.z),
         linearDamping: 0
     });
-    projBody.velocity.set(direction.x * 50, direction.y * 50, direction.z * 50);
+    
+    // Aumentar velocidad del proyectil en VR para mejor experiencia
+    const speedMultiplier = renderer.xr.isPresenting ? 80 : 50;
+    projBody.velocity.set(direction.x * speedMultiplier, direction.y * speedMultiplier, direction.z * speedMultiplier);
     world.addBody(projBody);
 
     projectile.userData = {
@@ -1220,6 +1185,49 @@ function shoot() {
     
     scene.add(projectile);
     projectiles.push(projectile);
+    
+    // Feedback visual del disparo en VR
+    if (renderer.xr.isPresenting && controller) {
+        createMuzzleFlash(controller);
+    }
+}
+
+// ==================== EFECTO VISUAL DE DISPARO EN VR ====================
+function createMuzzleFlash(controller) {
+    const flashGeometry = new THREE.SphereGeometry(0.1, 8, 8);
+    const flashMaterial = new THREE.MeshBasicMaterial({
+        color: 0x00ffff,
+        emissive: 0x00ffff,
+        transparent: true,
+        opacity: 0.8
+    });
+    const flash = new THREE.Mesh(flashGeometry, flashMaterial);
+    
+    const flashOffset = new THREE.Vector3(0, 0, -0.4);
+    const controllerWorldPos = new THREE.Vector3();
+    const controllerWorldQuat = new THREE.Quaternion();
+    
+    controller.getWorldPosition(controllerWorldPos);
+    controller.getWorldQuaternion(controllerWorldQuat);
+    flashOffset.applyQuaternion(controllerWorldQuat);
+    
+    flash.position.copy(controllerWorldPos).add(flashOffset);
+    scene.add(flash);
+    
+    // Animación del flash
+    let scale = 1;
+    const animateFlash = () => {
+        scale += 0.3;
+        flash.scale.set(scale, scale, scale);
+        flash.material.opacity -= 0.1;
+        
+        if (flash.material.opacity > 0) {
+            requestAnimationFrame(animateFlash);
+        } else {
+            scene.remove(flash);
+        }
+    };
+    animateFlash();
 }
 
 function enemyShoot(enemy) {
@@ -1462,16 +1470,45 @@ function updateExplosions(delta) {
     }
 }
 
+// ==================== DETECCIÓN DE GAMEPAD ====================
+window.addEventListener("gamepadconnected", (e) => {
+    console.log("Gamepad conectado:", e.gamepad);
+    gamepadIndex = e.gamepad.index;
+});
+
+window.addEventListener("gamepaddisconnected", () => {
+    console.log("Gamepad desconectado");
+    gamepadIndex = null;
+});
+
+function readGamepad() {
+    if (gamepadIndex === null) return null;
+
+    const gp = navigator.getGamepads()[gamepadIndex];
+    if (!gp) return null;
+
+    return {
+        lx: gp.axes[0],
+        ly: gp.axes[1],
+        rx: gp.axes[2],
+        ry: gp.axes[3],
+        rt: gp.buttons[7]?.value || 0,
+        lt: gp.buttons[6]?.value || 0,
+        a: gp.buttons[0]?.pressed || false,
+        b: gp.buttons[1]?.pressed || false,
+        x: gp.buttons[2]?.pressed || false,
+        y: gp.buttons[3]?.pressed || false
+    };
+}
+
 // ==================== ACTUALIZACIÓN DEL JUEGO ====================
 function updateFlight(delta) {
     if (!gameActive) return;
     
-    // Actualizar estado del gamepad
-    updateGamepadState();
     const gp = readGamepad();
     
     // ========== ACELERACIÓN ==========
-    if (gp && gamepadConnected) {
+    if (gp) {
         acceleration = 0;
         
         // Stick izquierdo: Acelerar/Frenar + Girar
@@ -1508,9 +1545,8 @@ function updateFlight(delta) {
         // Botón B: Turbo
         turboActive = gp.b;
         
-        // ========== CORRECCIÓN DE DISPAROS CON GAMEPAD ==========
-        // Usar botón A (índice 0) o gatillo derecho para disparar
-        if ((gp.a || gp.rt > 0.3) && !renderer.xr.isPresenting) {
+        // Gatillo derecho: Disparar
+        if (gp.rt > 0.3) {
             shoot();
         }
         
